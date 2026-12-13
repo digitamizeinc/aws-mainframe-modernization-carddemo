@@ -171,6 +171,7 @@
        01 WS-COUNTERS.                                                          
            05 WS-RECORD-COUNT           PIC 9(09) VALUE 0.                      
            05 WS-TRANID-SUFFIX          PIC 9(06) VALUE 0.                      
+           05 WS-DISPUTED-SKIP-COUNT    PIC 9(09) VALUE 0.                      
                                                                                 
        LINKAGE SECTION.                                                         
        01  EXTERNAL-PARMS.                                                      
@@ -203,6 +204,11 @@
                        PERFORM 1100-GET-ACCT-DATA                               
                        MOVE TRANCAT-ACCT-ID TO FD-XREF-ACCT-ID                  
                        PERFORM 1110-GET-XREF-DATA                               
+                       IF ACCT-DISPUTED                                        
+                         ADD 1 TO WS-DISPUTED-SKIP-COUNT                       
+                         DISPLAY 'ACCOUNT DISPUTED, SKIPPING INTEREST: '        
+                                 FD-ACCT-ID                                     
+                       END-IF                                                  
                      END-IF                                                     
       *              DISPLAY 'ACCT-GROUP-ID: ' ACCT-GROUP-ID                    
       *              DISPLAY 'TRANCAT-CD: ' TRANCAT-CD                          
@@ -211,10 +217,12 @@
                      MOVE TRANCAT-CD TO FD-DIS-TRAN-CAT-CD                      
                      MOVE TRANCAT-TYPE-CD TO FD-DIS-TRAN-TYPE-CD                
                      PERFORM 1200-GET-INTEREST-RATE                             
-                     IF DIS-INT-RATE NOT = 0                                    
-                       PERFORM 1300-COMPUTE-INTEREST                            
-                       PERFORM 1400-COMPUTE-FEES                                
-                     END-IF                                                     
+                     IF NOT ACCT-DISPUTED                                     
+                       IF DIS-INT-RATE NOT = 0                                    
+                         PERFORM 1300-COMPUTE-INTEREST                            
+                         PERFORM 1400-COMPUTE-FEES                                
+                       END-IF                                                     
+                     END-IF                                                    
                    END-IF                                                       
                ELSE                                                             
                     PERFORM 1050-UPDATE-ACCOUNT                                 
@@ -227,6 +235,8 @@
            PERFORM 9300-ACCTFILE-CLOSE.                                         
            PERFORM 9400-TRANFILE-CLOSE.                                         
                                                                                 
+           DISPLAY 'TOTAL DISPUTED ACCOUNTS SKIPPED FOR INTEREST: '          
+                   WS-DISPUTED-SKIP-COUNT                                       
            DISPLAY 'END OF EXECUTION OF PROGRAM CBACT04C'.                      
                                                                                 
            GOBACK.                                                              
