@@ -233,6 +233,17 @@
                    SET USR-MODIFIED-YES TO TRUE
                END-IF
 
+               IF SEC-USR-PWD-FAIL-CNT NOT NUMERIC
+                   MOVE 0 TO SEC-USR-PWD-FAIL-CNT
+               END-IF
+
+               IF SEC-USR-LOCKED-FLAG = 'Y' OR
+                  SEC-USR-PWD-FAIL-CNT NOT = 0
+                   MOVE 0   TO SEC-USR-PWD-FAIL-CNT
+                   MOVE 'N' TO SEC-USR-LOCKED-FLAG
+                   SET USR-MODIFIED-YES TO TRUE
+               END-IF
+
                IF USR-MODIFIED-YES
                    PERFORM UPDATE-USER-SEC-FILE
                ELSE
