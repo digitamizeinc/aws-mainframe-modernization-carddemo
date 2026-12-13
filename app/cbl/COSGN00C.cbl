@@ -82,6 +82,7 @@
                MOVE -1       TO USERIDL OF COSGN0AI
                PERFORM SEND-SIGNON-SCREEN
            ELSE
+               PERFORM COPY-INBOUND-COMMAREA
                EVALUATE EIBAID
                    WHEN DFHENTER
                        PERFORM PROCESS-ENTER-KEY
@@ -101,6 +102,30 @@
                      LENGTH(LENGTH OF CARDDEMO-COMMAREA)
            END-EXEC.
 
+
+      *----------------------------------------------------------------*
+      *                      COPY-INBOUND-COMMAREA
+      * Only a full length commarea is trusted. A short or malformed
+      * commarea is treated as a fresh signon so that the lockout
+      * state cannot be cleared or corrupted by the caller.
+      *----------------------------------------------------------------*
+       COPY-INBOUND-COMMAREA.
+
+           IF EIBCALEN < LENGTH OF CARDDEMO-COMMAREA
+               INITIALIZE CARDDEMO-COMMAREA
+           ELSE
+               MOVE DFHCOMMAREA(1:LENGTH OF CARDDEMO-COMMAREA)
+                                 TO CARDDEMO-COMMAREA
+           END-IF
+
+           IF CDEMO-SIGNON-FAIL-COUNT NOT NUMERIC
+               MOVE 0 TO CDEMO-SIGNON-FAIL-COUNT
+           END-IF
+
+           IF NOT CDEMO-SIGNON-IS-LOCKED
+           AND NOT CDEMO-SIGNON-NOT-LOCKED
+               SET CDEMO-SIGNON-NOT-LOCKED TO TRUE
+           END-IF.
 
       *----------------------------------------------------------------*
       *                      PROCESS-ENTER-KEY
@@ -131,12 +156,23 @@
 
            MOVE FUNCTION UPPER-CASE(USERIDI OF COSGN0AI) TO
                            WS-USER-ID
-                           CDEMO-USER-ID
            MOVE FUNCTION UPPER-CASE(PASSWDI OF COSGN0AI) TO
                            WS-USER-PWD
 
            IF NOT ERR-FLG-ON
-               PERFORM READ-USER-SEC-FILE
+               IF CDEMO-SIGNON-IS-LOCKED AND WS-USER-ID = CDEMO-USER-ID
+                   MOVE 'Y'      TO WS-ERR-FLG
+                   MOVE CCDA-MSG-ACCOUNT-LOCKED TO WS-MESSAGE
+                   MOVE -1       TO USERIDL OF COSGN0AI
+                   PERFORM SEND-SIGNON-SCREEN
+               ELSE
+                   IF WS-USER-ID NOT = CDEMO-USER-ID
+                       MOVE 0 TO CDEMO-SIGNON-FAIL-COUNT
+                       SET CDEMO-SIGNON-NOT-LOCKED TO TRUE
+                   END-IF
+                   MOVE WS-USER-ID TO CDEMO-USER-ID
+                   PERFORM READ-USER-SEC-FILE
+               END-IF
            END-IF.
 
       *----------------------------------------------------------------*
@@ -221,11 +257,21 @@
            EVALUATE WS-RESP-CD
                WHEN 0
                    IF SEC-USR-PWD = WS-USER-PWD
+      *                Drop any context left by a previous signon so
+      *                it is not carried into the new user's session
+                       INITIALIZE CDEMO-CUSTOMER-INFO
+                                  CDEMO-ACCOUNT-INFO
+                                  CDEMO-CARD-INFO
+                                  CDEMO-MORE-INFO
+                       MOVE SPACES       TO CDEMO-TO-TRANID
+                                            CDEMO-TO-PROGRAM
                        MOVE WS-TRANID    TO CDEMO-FROM-TRANID
                        MOVE WS-PGMNAME   TO CDEMO-FROM-PROGRAM
                        MOVE WS-USER-ID   TO CDEMO-USER-ID
                        MOVE SEC-USR-TYPE TO CDEMO-USER-TYPE
                        MOVE ZEROS        TO CDEMO-PGM-CONTEXT
+                       MOVE 0            TO CDEMO-SIGNON-FAIL-COUNT
+                       SET CDEMO-SIGNON-NOT-LOCKED TO TRUE
 
                        IF CDEMO-USRTYP-ADMIN
                             EXEC CICS XCTL
@@ -239,10 +285,18 @@
                             END-EXEC
                        END-IF
                    ELSE
-                       MOVE 'Wrong Password. Try again ...' TO
+                       ADD 1 TO CDEMO-SIGNON-FAIL-COUNT
+                       IF CDEMO-SIGNON-FAIL-COUNT >= 3
+                           SET CDEMO-SIGNON-IS-LOCKED TO TRUE
+                           MOVE CCDA-MSG-ACCOUNT-LOCKED TO WS-MESSAGE
+                           MOVE -1       TO USERIDL OF COSGN0AI
+                           PERFORM SEND-SIGNON-SCREEN
+                       ELSE
+                           MOVE 'Wrong Password. Try again ...' TO
                                                           WS-MESSAGE
-                       MOVE -1       TO PASSWDL OF COSGN0AI
-                       PERFORM SEND-SIGNON-SCREEN
+                           MOVE -1       TO PASSWDL OF COSGN0AI
+                           PERFORM SEND-SIGNON-SCREEN
+                       END-IF
                    END-IF
                WHEN 13
                    MOVE 'Y'      TO WS-ERR-FLG
