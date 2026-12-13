@@ -20,7 +20,11 @@
          05 SEC-USR-LNAME              PIC X(20).
          05 SEC-USR-PWD                PIC X(08).
          05 SEC-USR-TYPE               PIC X(01).
-         05 SEC-USR-FILLER             PIC X(23).
+         05 SEC-USR-PWD-FAIL-CNT       PIC 9(01).
+         05 SEC-USR-LOCKED-FLAG        PIC X(01).
+           88 SEC-USR-LOCKED                     VALUE 'Y'.
+           88 SEC-USR-NOT-LOCKED                 VALUE 'N'.
+         05 SEC-USR-FILLER             PIC X(21).
       *
       * Ver: CardDemo_v1.0-15-g27d6c6f-68 Date: 2022-07-19 23:15:59 CDT
       *
