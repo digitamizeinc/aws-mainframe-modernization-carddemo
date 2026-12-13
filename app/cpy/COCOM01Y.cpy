@@ -42,6 +42,9 @@
           05 CDEMO-MORE-INFO.
              10  CDEMO-LAST-MAP               PIC X(7).
              10  CDEMO-LAST-MAPSET            PIC X(7).
+          05 CDEMO-SIGNON-INFO.
+             10 CDEMO-SIGNON-USER-ID          PIC X(08).
+             10 CDEMO-SIGNON-FAIL-COUNT       PIC 9(01) VALUE 0.
       *
       * Ver: CardDemo_v1.0-15-g27d6c6f-68 Date: 2022-07-19 23:15:57 CDT
       *

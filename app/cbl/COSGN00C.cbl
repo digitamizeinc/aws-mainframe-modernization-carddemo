@@ -44,6 +44,7 @@
          05 WS-REAS-CD                 PIC S9(09) COMP VALUE ZEROS.
          05 WS-USER-ID                 PIC X(08).
          05 WS-USER-PWD                PIC X(08).
+         05 WS-MAX-FAIL-COUNT          PIC 9(01) VALUE 3.
 
        COPY COCOM01Y.
 
@@ -82,6 +83,7 @@
                MOVE -1       TO USERIDL OF COSGN0AI
                PERFORM SEND-SIGNON-SCREEN
            ELSE
+               PERFORM COPY-COMMAREA-IN
                EVALUATE EIBAID
                    WHEN DFHENTER
                        PERFORM PROCESS-ENTER-KEY
@@ -136,7 +138,43 @@
                            WS-USER-PWD
 
            IF NOT ERR-FLG-ON
-               PERFORM READ-USER-SEC-FILE
+      *        The lock is checked before any counter reset so that
+      *        keying a different User ID cannot clear a lock that
+      *        has already been reached.
+               IF CDEMO-SIGNON-FAIL-COUNT >= WS-MAX-FAIL-COUNT
+                   MOVE 'Y'      TO WS-ERR-FLG
+                   MOVE CCDA-MSG-ACCOUNT-LOCKED TO WS-MESSAGE
+                   MOVE -1       TO USERIDL OF COSGN0AI
+                   PERFORM SEND-SIGNON-SCREEN
+               ELSE
+                   IF WS-USER-ID NOT = CDEMO-SIGNON-USER-ID
+                       MOVE WS-USER-ID TO CDEMO-SIGNON-USER-ID
+                       MOVE 0          TO CDEMO-SIGNON-FAIL-COUNT
+                   END-IF
+                   PERFORM READ-USER-SEC-FILE
+               END-IF
+           END-IF.
+
+      *----------------------------------------------------------------*
+      *                      COPY-COMMAREA-IN
+      *----------------------------------------------------------------*
+       COPY-COMMAREA-IN.
+
+           MOVE LOW-VALUES TO CARDDEMO-COMMAREA
+
+           IF EIBCALEN > LENGTH OF CARDDEMO-COMMAREA
+               MOVE DFHCOMMAREA(1:LENGTH OF CARDDEMO-COMMAREA)
+                                            TO CARDDEMO-COMMAREA
+           ELSE
+               MOVE DFHCOMMAREA(1:EIBCALEN) TO CARDDEMO-COMMAREA
+           END-IF
+
+      *    A short or malformed commarea leaves the attempt counter
+      *    non numeric. Treat that as a fresh signon attempt rather
+      *    than abending or skipping the lock check.
+           IF CDEMO-SIGNON-FAIL-COUNT NOT NUMERIC
+               MOVE SPACES TO CDEMO-SIGNON-USER-ID
+               MOVE 0      TO CDEMO-SIGNON-FAIL-COUNT
            END-IF.
 
       *----------------------------------------------------------------*
@@ -221,6 +259,7 @@
            EVALUATE WS-RESP-CD
                WHEN 0
                    IF SEC-USR-PWD = WS-USER-PWD
+                       MOVE 0            TO CDEMO-SIGNON-FAIL-COUNT
                        MOVE WS-TRANID    TO CDEMO-FROM-TRANID
                        MOVE WS-PGMNAME   TO CDEMO-FROM-PROGRAM
                        MOVE WS-USER-ID   TO CDEMO-USER-ID
@@ -239,9 +278,15 @@
                             END-EXEC
                        END-IF
                    ELSE
-                       MOVE 'Wrong Password. Try again ...' TO
+                       ADD 1 TO CDEMO-SIGNON-FAIL-COUNT
+                       IF CDEMO-SIGNON-FAIL-COUNT >= WS-MAX-FAIL-COUNT
+                           MOVE CCDA-MSG-ACCOUNT-LOCKED TO WS-MESSAGE
+                           MOVE -1       TO USERIDL OF COSGN0AI
+                       ELSE
+                           MOVE 'Wrong Password. Try again ...' TO
                                                           WS-MESSAGE
-                       MOVE -1       TO PASSWDL OF COSGN0AI
+                           MOVE -1       TO PASSWDL OF COSGN0AI
+                       END-IF
                        PERFORM SEND-SIGNON-SCREEN
                    END-IF
                WHEN 13
