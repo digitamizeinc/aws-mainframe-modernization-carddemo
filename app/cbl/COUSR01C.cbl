@@ -156,6 +156,8 @@
                MOVE LNAMEI   OF COUSR1AI TO SEC-USR-LNAME
                MOVE PASSWDI  OF COUSR1AI TO SEC-USR-PWD
                MOVE USRTYPEI OF COUSR1AI TO SEC-USR-TYPE
+               MOVE 0                    TO SEC-USR-FAIL-CNT
+               SET SEC-USR-ACCT-UNLOCKED TO TRUE
                PERFORM WRITE-USER-SEC-FILE
            END-IF.
 

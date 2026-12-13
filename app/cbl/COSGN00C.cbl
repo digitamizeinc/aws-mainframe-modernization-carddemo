@@ -44,6 +44,9 @@
          05 WS-REAS-CD                 PIC S9(09) COMP VALUE ZEROS.
          05 WS-USER-ID                 PIC X(08).
          05 WS-USER-PWD                PIC X(08).
+         05 WS-MAX-FAIL-CNT            PIC 9(01) VALUE 3.
+         05 WS-ACCT-LOCKED-MSG         PIC X(40) VALUE
+             'Account locked. Contact administrator.'.
 
        COPY COCOM01Y.
 
@@ -214,35 +217,27 @@
                 LENGTH    (LENGTH OF SEC-USER-DATA)
                 RIDFLD    (WS-USER-ID)
                 KEYLENGTH (LENGTH OF WS-USER-ID)
+                UPDATE
                 RESP      (WS-RESP-CD)
                 RESP2     (WS-REAS-CD)
            END-EXEC.
 
            EVALUATE WS-RESP-CD
                WHEN 0
-                   IF SEC-USR-PWD = WS-USER-PWD
-                       MOVE WS-TRANID    TO CDEMO-FROM-TRANID
-                       MOVE WS-PGMNAME   TO CDEMO-FROM-PROGRAM
-                       MOVE WS-USER-ID   TO CDEMO-USER-ID
-                       MOVE SEC-USR-TYPE TO CDEMO-USER-TYPE
-                       MOVE ZEROS        TO CDEMO-PGM-CONTEXT
+                   PERFORM NORMALIZE-LOCKOUT-FIELDS
 
-                       IF CDEMO-USRTYP-ADMIN
-                            EXEC CICS XCTL
-                              PROGRAM ('COADM01C')
-                              COMMAREA(CARDDEMO-COMMAREA)
-                            END-EXEC
-                       ELSE
-                            EXEC CICS XCTL
-                              PROGRAM ('COMEN01C')
-                              COMMAREA(CARDDEMO-COMMAREA)
-                            END-EXEC
-                       END-IF
-                   ELSE
-                       MOVE 'Wrong Password. Try again ...' TO
-                                                          WS-MESSAGE
-                       MOVE -1       TO PASSWDL OF COSGN0AI
+                   IF SEC-USR-ACCT-LOCKED
+                       PERFORM REWRITE-USER-SEC-FILE
+                       MOVE 'Y'      TO WS-ERR-FLG
+                       MOVE WS-ACCT-LOCKED-MSG TO WS-MESSAGE
+                       MOVE -1       TO USERIDL OF COSGN0AI
                        PERFORM SEND-SIGNON-SCREEN
+                   ELSE
+                       IF SEC-USR-PWD = WS-USER-PWD
+                           PERFORM PROCESS-SUCCESSFUL-SIGNON
+                       ELSE
+                           PERFORM PROCESS-FAILED-SIGNON
+                       END-IF
                    END-IF
                WHEN 13
                    MOVE 'Y'      TO WS-ERR-FLG
@@ -255,6 +250,105 @@
                    MOVE -1       TO USERIDL OF COSGN0AI
                    PERFORM SEND-SIGNON-SCREEN
            END-EVALUATE.
+
+      *----------------------------------------------------------------*
+      *                      NORMALIZE-LOCKOUT-FIELDS
+      *----------------------------------------------------------------*
+      *    Older/seed records may still carry spaces in the lockout
+      *    fields carved out of SEC-USR-FILLER; treat blanks as a
+      *    never-failed, unlocked account instead of risking arithmetic
+      *    on a non-numeric counter.
+      *    A record whose counter has already reached the limit is
+      *    treated as locked whatever the flag byte says: that keeps
+      *    the two fields consistent and stops a count of 9 from
+      *    wrapping back to 0 on the next ADD and never locking.
+      *----------------------------------------------------------------*
+       NORMALIZE-LOCKOUT-FIELDS.
+
+           IF SEC-USR-FAIL-CNT NOT NUMERIC
+               MOVE 0 TO SEC-USR-FAIL-CNT
+           END-IF
+
+           IF SEC-USR-LOCK-FLG NOT = 'Y' AND
+              SEC-USR-LOCK-FLG NOT = 'N'
+               SET SEC-USR-ACCT-UNLOCKED TO TRUE
+           END-IF
+
+           IF SEC-USR-FAIL-CNT >= WS-MAX-FAIL-CNT
+               SET SEC-USR-ACCT-LOCKED TO TRUE
+           END-IF.
+
+      *----------------------------------------------------------------*
+      *                      PROCESS-SUCCESSFUL-SIGNON
+      *----------------------------------------------------------------*
+       PROCESS-SUCCESSFUL-SIGNON.
+
+           MOVE 0 TO SEC-USR-FAIL-CNT
+           SET SEC-USR-ACCT-UNLOCKED TO TRUE
+           PERFORM REWRITE-USER-SEC-FILE
+
+           IF WS-RESP-CD NOT = 0
+               MOVE 'Y'      TO WS-ERR-FLG
+               MOVE 'Unable to verify the User ...' TO WS-MESSAGE
+               MOVE -1       TO USERIDL OF COSGN0AI
+               PERFORM SEND-SIGNON-SCREEN
+           ELSE
+               MOVE WS-TRANID    TO CDEMO-FROM-TRANID
+               MOVE WS-PGMNAME   TO CDEMO-FROM-PROGRAM
+               MOVE WS-USER-ID   TO CDEMO-USER-ID
+               MOVE SEC-USR-TYPE TO CDEMO-USER-TYPE
+               MOVE ZEROS        TO CDEMO-PGM-CONTEXT
+
+               IF CDEMO-USRTYP-ADMIN
+                    EXEC CICS XCTL
+                      PROGRAM ('COADM01C')
+                      COMMAREA(CARDDEMO-COMMAREA)
+                    END-EXEC
+               ELSE
+                    EXEC CICS XCTL
+                      PROGRAM ('COMEN01C')
+                      COMMAREA(CARDDEMO-COMMAREA)
+                    END-EXEC
+               END-IF
+           END-IF.
+
+      *----------------------------------------------------------------*
+      *                      PROCESS-FAILED-SIGNON
+      *----------------------------------------------------------------*
+       PROCESS-FAILED-SIGNON.
+
+           ADD 1 TO SEC-USR-FAIL-CNT
+
+           IF SEC-USR-FAIL-CNT >= WS-MAX-FAIL-CNT
+               SET SEC-USR-ACCT-LOCKED TO TRUE
+               MOVE WS-ACCT-LOCKED-MSG TO WS-MESSAGE
+           ELSE
+               MOVE 'Wrong Password. Try again ...' TO WS-MESSAGE
+           END-IF
+
+           PERFORM REWRITE-USER-SEC-FILE
+
+           IF WS-RESP-CD NOT = 0
+               MOVE 'Unable to verify the User ...' TO WS-MESSAGE
+               MOVE -1       TO USERIDL OF COSGN0AI
+           ELSE
+               MOVE -1       TO PASSWDL OF COSGN0AI
+           END-IF
+           MOVE 'Y'      TO WS-ERR-FLG
+           PERFORM SEND-SIGNON-SCREEN.
+
+      *----------------------------------------------------------------*
+      *                      REWRITE-USER-SEC-FILE
+      *----------------------------------------------------------------*
+       REWRITE-USER-SEC-FILE.
+
+           EXEC CICS REWRITE
+                DATASET   (WS-USRSEC-FILE)
+                FROM      (SEC-USER-DATA)
+                LENGTH    (LENGTH OF SEC-USER-DATA)
+                RESP      (WS-RESP-CD)
+                RESP2     (WS-REAS-CD)
+           END-EXEC.
       *
       * Ver: CardDemo_v1.0-15-g27d6c6f-68 Date: 2022-07-19 23:12:33 CDT
       *

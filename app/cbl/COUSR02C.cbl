@@ -216,6 +216,28 @@
                MOVE USRIDINI  OF COUSR2AI TO SEC-USR-ID
                PERFORM READ-USER-SEC-FILE
 
+      *        An admin saving an update is also the unlock path for a
+      *        locked account: normalize any blank legacy lockout
+      *        fields, and clear the failed-attempt count and lock
+      *        flag so the rewrite always leaves the account unlocked.
+      *        Only when the read actually returned a record, so a
+      *        failed lookup can never flag the leftover record image
+      *        as modified and drive a rewrite of USRSEC.
+               IF NOT ERR-FLG-ON
+                   IF SEC-USR-FAIL-CNT NOT NUMERIC
+                       MOVE 0 TO SEC-USR-FAIL-CNT
+                   END-IF
+                   IF SEC-USR-LOCK-FLG NOT = 'Y' AND
+                      SEC-USR-LOCK-FLG NOT = 'N'
+                       SET SEC-USR-ACCT-UNLOCKED TO TRUE
+                   END-IF
+                   IF SEC-USR-ACCT-LOCKED OR SEC-USR-FAIL-CNT NOT = 0
+                       MOVE 0 TO SEC-USR-FAIL-CNT
+                       SET SEC-USR-ACCT-UNLOCKED TO TRUE
+                       SET USR-MODIFIED-YES TO TRUE
+                   END-IF
+               END-IF
+
                IF FNAMEI  OF COUSR2AI NOT = SEC-USR-FNAME
                    MOVE FNAMEI   OF COUSR2AI TO SEC-USR-FNAME
                    SET USR-MODIFIED-YES TO TRUE
