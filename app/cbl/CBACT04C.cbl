@@ -167,10 +167,12 @@
            05 WS-LAST-ACCT-NUM          PIC X(11) VALUE SPACES.                 
            05 WS-MONTHLY-INT            PIC S9(09)V99.                          
            05 WS-TOTAL-INT              PIC S9(09)V99.                          
-           05 WS-FIRST-TIME             PIC X(01) VALUE 'Y'.                    
-       01 WS-COUNTERS.                                                          
-           05 WS-RECORD-COUNT           PIC 9(09) VALUE 0.                      
-           05 WS-TRANID-SUFFIX          PIC 9(06) VALUE 0.                      
+           05 WS-FIRST-TIME             PIC X(01) VALUE 'Y'.
+           05 WS-ACCT-ACTIVE-FLAG       PIC X(01) VALUE 'Y'.
+       01 WS-COUNTERS.
+           05 WS-RECORD-COUNT           PIC 9(09) VALUE 0.
+           05 WS-TRANID-SUFFIX          PIC 9(06) VALUE 0.
+           05 WS-SKIP-ACCT-COUNT        PIC 9(09) VALUE 0.
                                                                                 
        LINKAGE SECTION.                                                         
        01  EXTERNAL-PARMS.                                                      
@@ -199,22 +201,24 @@
                        END-IF                                                   
                        MOVE 0 TO WS-TOTAL-INT                                   
                        MOVE TRANCAT-ACCT-ID TO WS-LAST-ACCT-NUM                 
-                       MOVE TRANCAT-ACCT-ID TO FD-ACCT-ID                       
-                       PERFORM 1100-GET-ACCT-DATA                               
-                       MOVE TRANCAT-ACCT-ID TO FD-XREF-ACCT-ID                  
-                       PERFORM 1110-GET-XREF-DATA                               
-                     END-IF                                                     
-      *              DISPLAY 'ACCT-GROUP-ID: ' ACCT-GROUP-ID                    
-      *              DISPLAY 'TRANCAT-CD: ' TRANCAT-CD                          
-      *              DISPLAY 'TRANCAT-TYPE-CD: ' TRANCAT-TYPE-CD                
-                     MOVE ACCT-GROUP-ID TO FD-DIS-ACCT-GROUP-ID                 
-                     MOVE TRANCAT-CD TO FD-DIS-TRAN-CAT-CD                      
-                     MOVE TRANCAT-TYPE-CD TO FD-DIS-TRAN-TYPE-CD                
-                     PERFORM 1200-GET-INTEREST-RATE                             
-                     IF DIS-INT-RATE NOT = 0                                    
-                       PERFORM 1300-COMPUTE-INTEREST                            
-                       PERFORM 1400-COMPUTE-FEES                                
-                     END-IF                                                     
+                       MOVE TRANCAT-ACCT-ID TO FD-ACCT-ID
+                       PERFORM 1100-GET-ACCT-DATA
+                       PERFORM 1120-CHECK-ACCT-ACTIVE
+                       MOVE TRANCAT-ACCT-ID TO FD-XREF-ACCT-ID
+                       PERFORM 1110-GET-XREF-DATA
+                     END-IF
+      *              DISPLAY 'ACCT-GROUP-ID: ' ACCT-GROUP-ID
+      *              DISPLAY 'TRANCAT-CD: ' TRANCAT-CD
+      *              DISPLAY 'TRANCAT-TYPE-CD: ' TRANCAT-TYPE-CD
+                     MOVE ACCT-GROUP-ID TO FD-DIS-ACCT-GROUP-ID
+                     MOVE TRANCAT-CD TO FD-DIS-TRAN-CAT-CD
+                     MOVE TRANCAT-TYPE-CD TO FD-DIS-TRAN-TYPE-CD
+                     PERFORM 1200-GET-INTEREST-RATE
+                     IF DIS-INT-RATE NOT = 0
+                       AND WS-ACCT-ACTIVE-FLAG = 'Y'
+                       PERFORM 1300-COMPUTE-INTEREST
+                       PERFORM 1400-COMPUTE-FEES
+                     END-IF
                    END-IF                                                       
                ELSE                                                             
                     PERFORM 1050-UPDATE-ACCOUNT                                 
@@ -225,9 +229,11 @@
            PERFORM 9100-XREFFILE-CLOSE.                                         
            PERFORM 9200-DISCGRP-CLOSE.                                          
            PERFORM 9300-ACCTFILE-CLOSE.                                         
-           PERFORM 9400-TRANFILE-CLOSE.                                         
-                                                                                
-           DISPLAY 'END OF EXECUTION OF PROGRAM CBACT04C'.                      
+           PERFORM 9400-TRANFILE-CLOSE.
+
+           DISPLAY 'TOTAL ACCOUNTS SKIPPED (NOT ACTIVE): '
+              WS-SKIP-ACCT-COUNT.
+           DISPLAY 'END OF EXECUTION OF PROGRAM CBACT04C'.
                                                                                 
            GOBACK.                                                              
       *---------------------------------------------------------------*         
@@ -388,9 +394,20 @@
                PERFORM 9910-DISPLAY-IO-STATUS                                   
                PERFORM 9999-ABEND-PROGRAM                                       
            END-IF                                                               
-           EXIT.                                                                
-      *---------------------------------------------------------------*         
-       1110-GET-XREF-DATA.                                                      
+           EXIT.
+      *---------------------------------------------------------------*
+       1120-CHECK-ACCT-ACTIVE.
+           IF  ACCT-ACTIVE-STATUS = 'Y'
+               MOVE 'Y' TO WS-ACCT-ACTIVE-FLAG
+           ELSE
+               MOVE 'N' TO WS-ACCT-ACTIVE-FLAG
+               ADD 1 TO WS-SKIP-ACCT-COUNT
+               DISPLAY 'ACCOUNT: ' ACCT-ID
+                  ' IS NOT ACTIVE - SKIPPING INTEREST CALCULATION'
+           END-IF
+           EXIT.
+      *---------------------------------------------------------------*
+       1110-GET-XREF-DATA.
            READ XREF-FILE INTO CARD-XREF-RECORD                                 
             KEY IS FD-XREF-ACCT-ID                                              
                INVALID KEY                                                      
